@@ -41,7 +41,6 @@ impl Battle {
             v.partial_trap > 0,
             v.ingrain,
             v.trapped.is_some(),
-            v.no_retreat,
             v.octolock.is_some(),
         ];
         let mut all: Small<ModHandler> = smallvec::smallvec![ModHandler::new(0, m.speed, 2); own.iter().filter(|&&on| on).count()];
@@ -66,7 +65,6 @@ impl Battle {
                 v.partial_trap > 0 && v.partial_trap_source.is_some_and(|s| self.source_active(s)),
             ) + usize::from(v.ingrain)
                 + usize::from(v.trapped.is_some())
-                + usize::from(v.no_retreat)
                 + usize::from(v.octolock.is_some_and(|s| self.mon(s).is_active))
                 + usize::from(self.field.fairy_lock > 0)
                 + if self.has_ability(r, AbilityKind::ShadowTag) {
@@ -88,7 +86,6 @@ impl Battle {
             && v.partial_trap_source.is_some_and(|s| self.source_active(s)))
             || v.ingrain
             || v.trapped.is_some()
-            || v.no_retreat
             || v.octolock.is_some_and(|s| self.mon(s).is_active)
             || self.field.fairy_lock > 0;
         if !immune && traps {
@@ -113,6 +110,11 @@ impl Battle {
             let m = self.mon_mut(r);
             m.trapped = Trapped::No;
             m.maybe_trapped = false;
+        }
+        // Commander volatiles (`commanding` / `commanded`): `onTrapPokemonPriority: -11`,
+        // after Shed Shell and Run Away (-10), trapping unconditionally.
+        if self.mon(r).vol.commanding || self.mon(r).vol.commanded.is_some() {
+            self.mon_mut(r).trapped = Trapped::Yes;
         }
         // Switches would be given away if a foe might have a trapping
         // ability: for each ability its species (as shown, under Illusion)

@@ -35,7 +35,11 @@ pub(crate) enum HandlerKind {
     Volatile(MonRef, DurationVolatile),
     Leftovers(MonRef),
     WhiteHerb(MonRef),
+    FlameOrb(MonRef),
+    ToxicOrb(MonRef),
+    MirrorHerb(MonRef),
     SpeedBoost(MonRef),
+    SlowStart(MonRef),
     ThroatChop(MonRef),
     Taunt(MonRef),
     Encore(MonRef),
@@ -95,6 +99,7 @@ pub(crate) enum HandlerKind {
     FairyLock,
     /// Hunger Switch (order 29, subOrder 2).
     HungerSwitch(MonRef),
+    ShieldsDown(MonRef),
     /// Opportunist (order 29, subOrder 7).
     Opportunist(MonRef),
 }
@@ -394,7 +399,9 @@ impl Battle {
         // ability itself when it runs).
         let ability = match self.ability_kind(r) {
             AbilityKind::SpeedBoost => Some((HandlerKind::SpeedBoost(r), 28, 2)),
+            AbilityKind::SlowStart => Some((HandlerKind::SlowStart(r), 28, 2)),
             AbilityKind::HungerSwitch => Some((HandlerKind::HungerSwitch(r), 29, 2)),
+            AbilityKind::ShieldsDown => Some((HandlerKind::ShieldsDown(r), 29, 2)),
             AbilityKind::Hydration => Some((HandlerKind::Hydration(r), 5, 3)),
             AbilityKind::Moody => Some((HandlerKind::Moody(r), 28, 2)),
             AbilityKind::Healer => Some((HandlerKind::Healer(r), 5, 3)),
@@ -411,6 +418,9 @@ impl Battle {
         let item = match self.item_kind(r) {
             Some(ItemKind::Leftovers) => Some((HandlerKind::Leftovers(r), 5, 4)),
             Some(ItemKind::WhiteHerb) => Some((HandlerKind::WhiteHerb(r), 29, 8)),
+            Some(ItemKind::FlameOrb) => Some((HandlerKind::FlameOrb(r), 28, 3)),
+            Some(ItemKind::ToxicOrb) => Some((HandlerKind::ToxicOrb(r), 28, 3)),
+            Some(ItemKind::MirrorHerb) => Some((HandlerKind::MirrorHerb(r), 29, 8)),
             _ => None,
         };
         // The slot conditions of the Pokémon's slot: Future Sight, Wish.
@@ -551,7 +561,11 @@ impl Battle {
                 | HandlerKind::Volatile(r, _)
                 | HandlerKind::Leftovers(r)
                 | HandlerKind::WhiteHerb(r)
+                | HandlerKind::FlameOrb(r)
+                | HandlerKind::ToxicOrb(r)
+                | HandlerKind::MirrorHerb(r)
                 | HandlerKind::SpeedBoost(r)
+                | HandlerKind::SlowStart(r)
                 | HandlerKind::ThroatChop(r)
                 | HandlerKind::Taunt(r)
                 | HandlerKind::Encore(r)
@@ -561,6 +575,7 @@ impl Battle {
                 | HandlerKind::Perish(r)
                 | HandlerKind::HealBlock(r)
                 | HandlerKind::HungerSwitch(r)
+                | HandlerKind::ShieldsDown(r)
                 | HandlerKind::Opportunist(r)
                 | HandlerKind::ResidualVolatile(r, _)
                     if (self.mon(r).fainted || !self.mon(r).is_active) =>
@@ -712,12 +727,50 @@ impl Battle {
                 self.white_herb_check(r);
                 false
             }
+            HandlerKind::FlameOrb(r) => {
+                if self.item_kind(r) == Some(ItemKind::FlameOrb) {
+                    if let Some(item) = self.mon(r).item {
+                        self.try_set_status(r, Status::Brn, r, EffectRef::Item(item), false);
+                    }
+                }
+                false
+            }
+            HandlerKind::ToxicOrb(r) => {
+                if self.item_kind(r) == Some(ItemKind::ToxicOrb) {
+                    if let Some(item) = self.mon(r).item {
+                        self.try_set_status(r, Status::Tox, r, EffectRef::Item(item), false);
+                    }
+                }
+                false
+            }
+            HandlerKind::MirrorHerb(r) => {
+                self.mirror_herb_release(r);
+                false
+            }
             HandlerKind::SpeedBoost(r) => {
                 self.speed_boost(r);
                 false
             }
+            HandlerKind::SlowStart(r) => {
+                if self.mon(r).active_turns > 0 {
+                    if let Some(c) = self.mon(r).ability_state.slow_start {
+                        if c <= 1 {
+                            self.mon_mut(r).ability_state.slow_start = None;
+                            let ident = self.ident(r);
+                            log_line!(self, "|-end|{ident}|Slow Start");
+                        } else {
+                            self.mon_mut(r).ability_state.slow_start = Some(c - 1);
+                        }
+                    }
+                }
+                false
+            }
             HandlerKind::HungerSwitch(r) => {
                 self.hunger_switch(r);
+                false
+            }
+            HandlerKind::ShieldsDown(r) => {
+                self.shields_down(r);
                 false
             }
             HandlerKind::Opportunist(r) => {

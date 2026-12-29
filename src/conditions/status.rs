@@ -106,6 +106,9 @@ impl Battle {
                 let si = self.ident(src);
                 format!("|[from] ability: {}|[of] {si}", self.dex.ability(a).name)
             }
+            EffectRef::Item(it) => {
+                format!("|[from] item: {}", self.dex.item(it).name)
+            }
             EffectRef::Move(mv) if st == Status::Slp => {
                 format!("|[from] move: {}", self.dex.mv(mv).name)
             }

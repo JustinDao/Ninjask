@@ -380,6 +380,8 @@ impl Battle {
         t != src
             && self.mon(t).vol.substitute_halves > 0
             && !mv.has(MoveFlag::BypassSub)
+            // Champions Reg M-D (d5a4a8f1e): Stalwart sets `move.flags.bypasssub = 1`.
+            && !(!self.dex.format.champions_regmb && self.stalwart_on_modify_move(src))
             && !self.infiltrates(src)
             && !self.ally_puff_on_try_hit(src, &[t], self.dex.move_kind[mv.idx as usize])
     }
@@ -580,6 +582,21 @@ impl Battle {
                 .collect();
             let mut damaged = ActiveList::new();
             let mut dealt_now: PerActive<(MonRef, u32)> = PerActive::new();
+            // Gulp Missile's `onSourceTryPrimaryHit` (`data/abilities.ts`):
+            // Cramorant catches Arrokuda (>50% HP) or Pikachu (<=50% HP) on Surf.
+            if mv.id == "surf"
+                && !live.is_empty()
+                && self.has_ability(r, AbilityKind::GulpMissile)
+                && self.dex.species(self.mon(r).species).name == "Cramorant"
+            {
+                let m = self.mon(r);
+                let forme = if m.hp as u32 * 2 <= m.maxhp as u32 {
+                    "Cramorant-Gorging"
+                } else {
+                    "Cramorant-Gulping"
+                };
+                self.forme_change(r, forme, false, None);
+            }
             for (&t, &dmg) in live.iter().zip(&damages) {
                 let dealt = self.apply_move_damage(t, dmg, "");
                 // Testing the calculation: the target's HP after this hit.
@@ -808,7 +825,8 @@ impl Battle {
             let first = self.ident(targets[0]);
             log_line!(self, "|-hitcount|{first}|{hit_count}");
         }
-        if total_damage > 0 {
+        // Showdown (4148c1187): Struggle recoils even if it dealt 0 damage to a non-fainted target.
+        if total_damage > 0 || (kind == MoveKind::Struggle && hit_count > 0) {
             self.recoil(r, mv, kind, total_damage);
         }
         if hit_count > 0 && mv.ohko.is_some() && self.mon(targets[0]).hp == 0 {

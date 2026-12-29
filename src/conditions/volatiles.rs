@@ -196,6 +196,12 @@ impl Battle {
                 if self.mon(t).vol.no_retreat {
                     return Some(false);
                 }
+                // Showdown (d12b9c1e9): No Retreat's onStart adds `trapped`; if
+                // already trapped, `addVolatile('trapped')` returns false and
+                // No Retreat fails to start.
+                if self.add_volatile(t, "trapped", false) != Some(true) {
+                    return Some(false);
+                }
                 self.mon_mut(t).vol.no_retreat = true;
                 log_line!(self, "|-start|{ti}|move: No Retreat");
                 Some(true)
@@ -782,11 +788,10 @@ impl Battle {
         }
     }
 
-    /// No Retreat's onTry deletes the move's `volatileStatus` for a
-    /// Pokémon that is already `trapped`.
-    pub(crate) fn skip_volatile_status(&self, src: MonRef, mv: &Move) -> bool {
-        self.dex.move_kind[mv.idx as usize] == MoveKind::NoRetreat
-            && self.mon(src).vol.trapped.is_some()
+    /// No Retreat's `onTry` no longer deletes `volatileStatus` (d12b9c1e9);
+    /// `noretreat.condition.onStart` handles trapping via `addVolatile('trapped')`.
+    pub(crate) fn skip_volatile_status(&self, _src: MonRef, _mv: &Move) -> bool {
+        false
     }
 
     /// A move's `self.volatileStatus` from this module: `lockedmove`

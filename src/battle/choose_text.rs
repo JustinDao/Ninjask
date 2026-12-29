@@ -367,7 +367,7 @@ impl Reader<'_> {
                 }
             }
             RequestState::Move => {
-                if !self.fainted(index) {
+                if !self.fainted(index) && !self.b.sides[self.s].mons[index].vol.commanding {
                     let name = self.name(index);
                     return self.err(format!(
                         "Can't pass: Your {name} must make a move (or switch)"

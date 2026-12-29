@@ -144,7 +144,14 @@ impl Battle {
     /// `details` appended to `d`.
     pub(crate) fn write_details(&self, s: usize, i: usize, d: &mut String) {
         let m = &self.sides[s].mons[i];
-        let species = &self.dex.species(m.base_species).name;
+        let sp = self.dex.species(m.base_species);
+        // Showdown `Pokemon#getUpdatedDetails` (`sim/pokemon.ts`): Greninja-Bond
+        // and Rockruff-Dusk display their baseSpecies name in details.
+        let species = if matches!(sp.name.as_str(), "Greninja-Bond" | "Rockruff-Dusk") {
+            &sp.base_species
+        } else {
+            &sp.name
+        };
         d.push_str(species);
         if m.level != 100 {
             d.push_str(", L");

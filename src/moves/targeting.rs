@@ -46,10 +46,13 @@ impl Battle {
             Target::AdjacentAlly if self.sides[r.0].n_active == 1 => None,
             _ if self.sides[r.0].n_active == 1 => self.active(1 - r.0, 0),
             Target::AdjacentAlly => {
-                let allies = if self.mon(r).fainted {
+                let allies: ActiveList = if self.mon(r).fainted {
                     ActiveList::new()
                 } else {
                     self.allies_of(r)
+                        .into_iter()
+                        .filter(|&a| !self.mon(a).vol.commanding)
+                        .collect()
                 };
                 if allies.is_empty() {
                     None
@@ -58,7 +61,11 @@ impl Battle {
                 }
             }
             _ => {
-                let foes = self.foes_of(r);
+                let foes: ActiveList = self
+                    .foes_of(r)
+                    .into_iter()
+                    .filter(|&f| !self.mon(f).vol.commanding)
+                    .collect();
                 if foes.is_empty() {
                     self.active(1 - r.0, 0)
                 } else {
@@ -79,9 +86,12 @@ impl Battle {
         smart: bool,
         future: bool,
     ) -> Option<MonRef> {
-        // Dragon Darts: whatever stands at the chosen spot, else a random target.
+        // Dragon Darts: whatever stands at the chosen spot (not commanding), else a random target.
         if smart {
-            return match self.at_loc(r, loc).filter(|&t| !self.mon(t).fainted) {
+            return match self
+                .at_loc(r, loc)
+                .filter(|&t| !self.mon(t).fainted && !self.mon(t).vol.commanding)
+            {
                 Some(t) => Some(t),
                 None => self.get_random_target(r, target),
             };
@@ -98,7 +108,7 @@ impl Battle {
         if target != Target::RandomNormal && self.target_ok(r.0, self.mon(r).position, loc, target)
         {
             if let Some(t) = self.at_loc(r, loc) {
-                if !self.mon(t).fainted {
+                if !self.mon(t).fainted && !self.mon(t).vol.commanding {
                     return Some(t);
                 }
                 if t.0 == r.0 {
@@ -126,7 +136,9 @@ impl Battle {
     ) -> (ActiveList, Option<MonRef>) {
         let s = r.0;
         let foe = 1 - s;
-        let standing = |b: &Battle, x: MonRef| !b.mon(x).fainted && b.mon(x).hp > 0;
+        let standing = |b: &Battle, x: MonRef| {
+            !b.mon(x).fainted && b.mon(x).hp > 0 && !b.mon(x).vol.commanding
+        };
         let allies_and_self = |b: &Battle| -> ActiveList {
             (0..b.sides[s].n_active)
                 .filter_map(|sl| b.active(s, sl))
@@ -156,10 +168,18 @@ impl Battle {
             Target::AllAdjacent | Target::AllAdjacentFoes => {
                 let mut targets = ActiveList::new();
                 if target_type == Target::AllAdjacent && !self.mon(r).fainted {
-                    targets.extend(self.allies_of(r));
+                    targets.extend(
+                        self.allies_of(r)
+                            .into_iter()
+                            .filter(|&a| !self.mon(a).vol.commanding),
+                    );
                 }
                 if !self.mon(r).fainted {
-                    targets.extend(self.foes_of(r));
+                    targets.extend(
+                        self.foes_of(r)
+                            .into_iter()
+                            .filter(|&f| !self.mon(f).vol.commanding),
+                    );
                 }
                 let retarget = match (targets.last(), target) {
                     (Some(&last), t) if !t.map(|t| targets.contains(&t)).unwrap_or(false) => {
@@ -173,8 +193,12 @@ impl Battle {
             _ => {
                 let selected = target;
                 let mut t = match target {
-                    Some(t) if !(self.mon(t).fainted && t.0 != s) => t,
-                    // A fainted foe target: retarget at random.
+                    Some(t)
+                        if !((self.mon(t).fainted || self.mon(t).vol.commanding) && t.0 != s) =>
+                    {
+                        t
+                    }
+                    // A fainted or commanding foe target: retarget at random.
                     _ => match self.get_random_target(r, target_type) {
                         Some(t) => t,
                         None => return (ActiveList::new(), None),
@@ -201,10 +225,15 @@ impl Battle {
                 if self.smart_target {
                     let ally = (0..self.sides[t.0].n_active)
                         .filter_map(|sl| self.active(t.0, sl))
-                        .find(|&x| x != t && !self.mon(x).fainted && !self.mon(t).fainted);
+                        .find(|&x| {
+                            x != t
+                                && !self.mon(x).fainted
+                                && !self.mon(x).vol.commanding
+                                && !self.mon(t).fainted
+                        });
                     match ally {
                         Some(a) if a != r && self.mon(a).hp > 0 => {
-                            list = if self.mon(t).hp == 0 {
+                            list = if self.mon(t).hp == 0 || self.mon(t).vol.commanding {
                                 [a].into_iter().collect()
                             } else {
                                 [t, a].into_iter().collect()
@@ -216,7 +245,7 @@ impl Battle {
                     self.smart_target = list.len() > 1;
                 }
                 // A future move still aims at a fainted Pokémon's slot.
-                if self.mon(t).fainted && !future {
+                if (self.mon(t).fainted || self.mon(t).vol.commanding) && !future {
                     return (ActiveList::new(), None);
                 }
                 let retarget = if selected != Some(t) { Some(t) } else { None };

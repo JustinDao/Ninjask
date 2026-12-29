@@ -14,7 +14,7 @@ ninjask = pytest.importorskip("ninjask")
 
 from ninjask.paths import ENGINE_ROOT, SHOWDOWN_DIR  # noqa: E402
 
-FORMAT = "gen9championsvgc2026regmc"
+FORMAT = "gen9championsvgc2026regmd"
 
 
 @pytest.fixture(scope="module")
@@ -353,9 +353,9 @@ def test_a_request_is_the_same_after_the_side_has_chosen(d, teams):
 @pytest.mark.parametrize(
     "format_id",
     [
-        "gen9championsbssregmc",  # singles: Showdown's getRandomTarget draws nothing there
+        "gen9championsbssregmd",  # singles: Showdown's getRandomTarget draws nothing there
         "gen9championsvgc2026regmb",
-        "gen9championsvgc2026regmcots",  # the open team sheets show the gender drawn
+        "gen9championsvgc2026regmdots",  # the open team sheets show the gender drawn
     ],
 )
 def test_other_formats_match_showdown(format_id):
@@ -396,7 +396,7 @@ def test_the_chaos_games_other_formats_once_diverged_on(tmp_path):
     import subprocess
     import sys
 
-    for format_id, seed, game in (("gen9championsbssregmc", 703, 1624), ("gen9championsbssregmc", 703, 1639)):
+    for format_id, seed, game in (("gen9championsbssregmd", 703, 1624), ("gen9championsbssregmd", 703, 1639)):
         done = subprocess.run(
             [sys.executable, str(ENGINE_ROOT / "scripts" / "check_chaos.py"), "--game", str(game), "--seed", str(seed), "--mix", "mixed"],
             capture_output=True, text=True, env={**os.environ, "NINJASK_FORMAT": format_id}, timeout=600,

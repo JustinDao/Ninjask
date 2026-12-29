@@ -62,6 +62,14 @@ pub enum ItemKind {
     Seed(Terrain),
     WhiteHerb,
     ChoiceScarf,
+    ChoiceBand,
+    ChoiceSpecs,
+    AssaultVest,
+    FlameOrb,
+    ToxicOrb,
+    WeaknessPolicy,
+    AdrenalineOrb,
+    MirrorHerb,
     RockyHelmet,
     AirBalloon,
     ScopeLens,
@@ -185,6 +193,14 @@ impl ItemKind {
             "mistyseed" => ItemKind::Seed(Terrain::Misty),
             "whiteherb" => ItemKind::WhiteHerb,
             "choicescarf" => ItemKind::ChoiceScarf,
+            "choiceband" => ItemKind::ChoiceBand,
+            "choicespecs" => ItemKind::ChoiceSpecs,
+            "assaultvest" => ItemKind::AssaultVest,
+            "flameorb" => ItemKind::FlameOrb,
+            "toxicorb" => ItemKind::ToxicOrb,
+            "weaknesspolicy" => ItemKind::WeaknessPolicy,
+            "adrenalineorb" => ItemKind::AdrenalineOrb,
+            "mirrorherb" => ItemKind::MirrorHerb,
             "rockyhelmet" => ItemKind::RockyHelmet,
             "airballoon" => ItemKind::AirBalloon,
             "scopelens" => ItemKind::ScopeLens,
@@ -221,6 +237,9 @@ impl ItemKind {
     }
 
     pub fn is_choice(self) -> bool {
-        self == ItemKind::ChoiceScarf
+        matches!(
+            self,
+            ItemKind::ChoiceScarf | ItemKind::ChoiceBand | ItemKind::ChoiceSpecs
+        )
     }
 }

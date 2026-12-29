@@ -321,9 +321,12 @@ impl Battle {
         self.mon_mut(t).force_switch_flag = true;
     }
 
-    /// `runEvent('DragOut')`: Guard Dog and Suction Cups, then Ingrain, hold
-    /// the Pokémon in place (each announcing itself).
+    /// `runEvent('DragOut')`: Commander volatiles (priority 2), Guard Dog and
+    /// Suction Cups (priority 1), then Ingrain hold the Pokémon in place.
     pub(crate) fn drag_out_blocked(&mut self, t: MonRef) -> bool {
+        if self.mon(t).vol.commanding || self.mon(t).vol.commanded.is_some() {
+            return true;
+        }
         if matches!(
             self.ability_kind(t),
             crate::kinds::AbilityKind::GuardDog | crate::kinds::AbilityKind::SuctionCups
@@ -509,6 +512,7 @@ impl Battle {
             let block = match self.ability_kind(h) {
                 A::StatusImmune(Status::Slp) | A::PurifyingSalt if h == t => "immune",
                 A::LeafGuard if h == t && sun => "immune",
+                A::ShieldsDown if h == t && self.shields_down_meteor(t) => "immune",
                 A::SweetVeil => "block",
                 A::FlowerVeil if grass => "block",
                 _ => continue,
@@ -768,6 +772,9 @@ impl Battle {
                 | MoveKind::PollenPuff
                 | MoveKind::Recycle
                 | MoveKind::ReflectType
+                | MoveKind::Conversion
+                | MoveKind::Conversion2
+                | MoveKind::Doodle
                 | MoveKind::ShedTail
                 | MoveKind::Spite
                 | MoveKind::StrengthSap
@@ -827,6 +834,9 @@ impl Battle {
             }
             MoveKind::Recycle => self.recycle(r, t),
             MoveKind::ReflectType => self.reflect_type(r, t),
+            MoveKind::Conversion => self.conversion(r, t),
+            MoveKind::Conversion2 => self.conversion2(r, t),
+            MoveKind::Doodle => self.doodle(r, t, mv),
             MoveKind::ShedTail => self.shed_tail(r, t, mv),
             MoveKind::Spite => self.spite(r, t),
             MoveKind::StrengthSap => self.strength_sap(r, t, mv),
@@ -1091,6 +1101,17 @@ impl Battle {
             MoveKind::Instruct => self.instruct(r, t),
             // onHit returns addVolatile's result: false fails the move.
             MoveKind::Trap => {
+                // Showdown `a99ea8717`: Ghost-type trapping immunity logs `-immune`
+                // (without `[still]`) before failing.
+                if self
+                    .types_of(t)
+                    .iter()
+                    .any(|&x| self.dex.type_immune_to_effect(x, "trapped"))
+                {
+                    let ti = self.ident(t);
+                    log_line!(self, "|-immune|{ti}");
+                    return false;
+                }
                 if !self.add_trapped(t, r) {
                     self.fail_move(r);
                     return false;
@@ -1318,6 +1339,113 @@ impl Battle {
         self.mon_mut(r).added_type = added;
         self.mon_mut(r).vol.type_unknown = unknown;
         self.mon_mut(r).vol.apparent_types = unknown.then_some((stale, new));
+        true
+    }
+
+    /// Conversion (`data/moves.ts` `conversion.onHit`): changes the user's type
+    /// to its first move's type.
+    pub(crate) fn conversion(&mut self, r: MonRef, t: MonRef) -> bool {
+        let Some(first) = self.mon(t).moves.first() else {
+            self.fail_move(r);
+            return false;
+        };
+        let ty = self.dex.mv(first.id).type_;
+        let base = self.dex.species(self.mon(t).species).base_species.as_str();
+        if self.has_type_of(t, ty) || matches!(base, "Arceus" | "Silvally") {
+            self.fail_move(r);
+            return false;
+        }
+        self.mon_mut(t).types = [ty, NO_TYPE];
+        self.mon_mut(t).added_type = NO_TYPE;
+        self.mon_mut(t).vol.type_unknown = false;
+        self.mon_mut(t).vol.apparent_types = None;
+        let ti = self.ident(t);
+        let tname = self.dex.type_names[ty as usize].clone();
+        log_line!(self, "|-start|{ti}|typechange|{tname}");
+        true
+    }
+
+    /// Conversion 2 (`data/moves.ts` `conversion2.onHit`): changes the user's
+    /// type to a random type that resists or is immune to target's lastMoveUsed.
+    pub(crate) fn conversion2(&mut self, r: MonRef, t: MonRef) -> bool {
+        let Some(attack_type) = self.mon(t).last_move_used_type else {
+            self.fail_move(r);
+            return false;
+        };
+        let mut possible: Vec<TypeId> = Vec::new();
+        for (i, name) in self.dex.type_names.iter().enumerate() {
+            if name == "???" {
+                continue;
+            }
+            let ty = i as TypeId;
+            if self.has_type_of(r, ty) {
+                continue;
+            }
+            if self.dex.effectiveness_exp(attack_type, ty) < 0
+                || self.dex.is_immune(attack_type, ty)
+            {
+                possible.push(ty);
+            }
+        }
+        let base = self.dex.species(self.mon(r).species).base_species.as_str();
+        if possible.is_empty() || matches!(base, "Arceus" | "Silvally") {
+            self.fail_move(r);
+            return false;
+        }
+        let chosen = self.rng.sample(&possible);
+        self.mon_mut(r).types = [chosen, NO_TYPE];
+        self.mon_mut(r).added_type = NO_TYPE;
+        self.mon_mut(r).vol.type_unknown = false;
+        self.mon_mut(r).vol.apparent_types = None;
+        let ri = self.ident(r);
+        let tname = self.dex.type_names[chosen as usize].clone();
+        log_line!(self, "|-start|{ri}|typechange|{tname}");
+        true
+    }
+
+    /// Doodle (`data/moves.ts` `doodle.onHit`): copies target's ability onto
+    /// the user and its ally.
+    pub(crate) fn doodle(&mut self, r: MonRef, t: MonRef, mv: &Move) -> bool {
+        let target_ab = self.mon(t).ability;
+        let fail_roleplay = self
+            .dex
+            .ability(target_ab)
+            .flags
+            .iter()
+            .any(|f| f == "failroleplay");
+        let mut success: Option<bool> = Some(false);
+        if !fail_roleplay {
+            // Showdown `source.alliesAndSelf()` iterates active slots in slot order (0, 1).
+            let mut team = Vec::with_capacity(2);
+            for slot in 0..self.sides[r.0].n_active {
+                if let Some(mon) = self.active(r.0, slot) {
+                    if !self.mon(mon).fainted && self.mon(mon).hp > 0 {
+                        team.push(mon);
+                    }
+                }
+            }
+            let from = format!("move: {}", mv.name);
+            for mon in team {
+                if self.mon(mon).ability == target_ab
+                    || self.dex.ability(self.mon(mon).ability).cant_suppress
+                {
+                    continue;
+                }
+                self.set_ability_from(mon, target_ab, None, &from);
+                success = Some(true);
+            }
+        }
+        if success != Some(true) {
+            if success == Some(false) {
+                let ri = self.ident(r);
+                log_line!(self, "|-fail|{ri}");
+            }
+            if let Some(line) = self.last_move_line {
+                self.attr_move_line(line, "[still]");
+            }
+            self.active_move.not_fail.push(t);
+            return true;
+        }
         true
     }
 

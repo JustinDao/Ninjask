@@ -97,6 +97,71 @@ impl Battle {
         self.mon_mut(h).ability_state.opp_boosts = None;
     }
 
+    /// Mirror Herb's `onFoeAfterBoost` (`data/items.ts`): records a foe's
+    /// positive boosts (unless caused by Opportunist or Mirror Herb) and marks
+    /// `itemState.ready = true`.
+    pub(crate) fn mirror_herb_on_foe_after_boost(
+        &mut self,
+        t: MonRef,
+        b: &Boosts,
+        present: &[bool; 7],
+        order: &[u8; 7],
+        effect: EffectRef,
+    ) {
+        let skip = match effect {
+            EffectRef::Ability(a) => self.dex.ability(a).id == "opportunist",
+            EffectRef::Item(i) => self.dex.item(i).id == "mirrorherb",
+            _ => false,
+        };
+        if skip {
+            return;
+        }
+        let foe = 1 - t.0;
+        for slot in 0..self.sides[foe].n_active {
+            let Some(h) = self.active(foe, slot) else {
+                continue;
+            };
+            if self.mon(h).fainted
+                || self.mon(h).hp == 0
+                || self.item_kind(h) != Some(crate::kinds::ItemKind::MirrorHerb)
+            {
+                continue;
+            }
+            let mut mb = self.mon(h).mirror_herb_boosts.unwrap_or_default();
+            let mut ready = self.mon(h).mirror_herb_ready;
+            for &i in order {
+                let i = i as usize;
+                if present[i] && b[i] > 0 {
+                    if mb.vals[i] == 0 {
+                        let listed = mb.vals.iter().filter(|&&v| v != 0).count();
+                        let mut ord = mb.order.to_vec();
+                        let pos = ord.iter().position(|&x| x as usize == i).unwrap_or(0);
+                        ord.remove(pos);
+                        ord.insert(listed, i as u8);
+                        mb.order.copy_from_slice(&ord);
+                    }
+                    mb.vals[i] += b[i];
+                    ready = true;
+                }
+            }
+            self.mon_mut(h).mirror_herb_boosts = Some(mb);
+            self.mon_mut(h).mirror_herb_ready = ready;
+        }
+    }
+
+    /// Mirror Herb's `onAnySwitchIn`, `onAnyAfterMove`, `onAnyAfterMega` and
+    /// `onResidual`: consumes the herb to copy stored boosts when ready.
+    pub(crate) fn mirror_herb_release(&mut self, h: MonRef) {
+        if self.mon(h).fainted
+            || !self.mon(h).is_active
+            || self.item_kind(h) != Some(crate::kinds::ItemKind::MirrorHerb)
+            || !self.mon(h).mirror_herb_ready
+        {
+            return;
+        }
+        self.use_item(h);
+    }
+
     /// `onTryBoost` of Big Pecks (Defense) and Keen Eye / Illuminate
     /// (accuracy): another's drop is removed, announced unless the effect is
     /// a move with secondaries (or Octolock, for Big Pecks).

@@ -178,6 +178,10 @@ pub struct Volatiles {
     pub lock_on: Option<(usize, usize)>,
     /// No Retreat: the Pokémon is trapped.
     pub no_retreat: bool,
+    /// Commander: Tatsugiri is inside Dondozo (`commanding`).
+    pub commanding: bool,
+    /// Commander: Dondozo is boosted by this Tatsugiri (`commanded`).
+    pub commanded: Option<crate::battle::MonRef>,
     /// Octolock: the Pokémon that holds this one (`effectState.source`).
     pub octolock: Option<(usize, usize)>,
     /// Power Trick: the stored Attack and Defense are swapped.
@@ -321,6 +325,8 @@ pub struct AbilityState {
     pub opp_boosts: Option<crate::dex::types::MoveBoosts>,
     /// Supreme Overlord (`fallen`): the fainted allies it counted at its start.
     pub fallen: Option<u8>,
+    /// Slow Start (`counter`): turns remaining (5 down to 1).
+    pub slow_start: Option<u8>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -380,6 +386,11 @@ pub struct Mon {
     pub ate_berry: bool,
     /// Showdown `syrupTriggered` (Supersweet Syrup): kept for the battle.
     pub syrup_triggered: bool,
+    /// Showdown `bondTriggered` (Battle Bond): kept for the battle.
+    pub bond_triggered: bool,
+    /// Mirror Herb's pending boosts (`itemState.boosts`) and ready flag (`itemState.ready`).
+    pub mirror_herb_boosts: Option<crate::dex::types::MoveBoosts>,
+    pub mirror_herb_ready: bool,
 
     // Ability
     pub ability: AbilityId,
@@ -399,6 +410,8 @@ pub struct Mon {
     pub moves: Vec<MoveSlot>,
     pub vol: Volatiles,
     pub last_move: Option<MoveId>,
+    /// Type of the last move used (`lastMoveUsed.type`), read by Conversion 2.
+    pub last_move_used_type: Option<TypeId>,
     /// Target location of the last move (Showdown `lastMoveTargetLoc`).
     pub last_move_target_loc: i8,
     /// Showdown `moveThisTurnResult` / `moveLastTurnResult`: `Some(true)`

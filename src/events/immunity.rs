@@ -275,6 +275,7 @@ impl Battle {
             AbilityKind::StatusImmune(s) => st == s || (s == Status::Psn && st == Status::Tox),
             AbilityKind::ThermalExchange | AbilityKind::WaterBubble => st == Status::Brn,
             AbilityKind::LeafGuard => self.effective_weather() == Some(Weather::Sun),
+            AbilityKind::ShieldsDown => self.shields_down_meteor(t),
             _ => false,
         };
         if blocked && status_move {

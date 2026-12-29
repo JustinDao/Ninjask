@@ -144,6 +144,7 @@ impl Battle {
     pub(crate) fn weather_change_event(&mut self) {
         for r in self.each_event_order() {
             self.forecast(r);
+            self.ice_face_weather(r);
         }
     }
 

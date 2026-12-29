@@ -8,7 +8,7 @@ const fs = require('fs'), path = require('path');
 const SD = process.argv[2], dir = process.argv[3], out = process.argv[4];
 const {Teams} = require(path.join(SD, 'dist/sim/teams'));
 const {TeamValidator} = require(path.join(SD, 'dist/sim/team-validator'));
-const v = TeamValidator.get('gen9championsvgc2026regmc');
+const v = TeamValidator.get('gen9championsvgc2026regmd');
 const files = fs.readdirSync(dir).filter(f => f.endsWith('.json')).sort((a, b) => parseInt(a.slice(2)) - parseInt(b.slice(2)));
 const kept = [], why = {}, rows = [];
 for (const f of files) {

@@ -35,6 +35,10 @@ const DERIVED_FORMATS = {
 		base: 'gen9championsvgc2026regmc',
 		swap: ['Open Team Sheets', 'Force Open Team Sheets'],
 	},
+	gen9championsvgc2026regmdots: {
+		base: 'gen9championsvgc2026regmd',
+		swap: ['Open Team Sheets', 'Force Open Team Sheets'],
+	},
 };
 let format = Dex.formats.get(formatId, true);
 let derivedFrom = null;

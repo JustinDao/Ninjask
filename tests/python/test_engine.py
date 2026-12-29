@@ -41,7 +41,7 @@ def test_support_is_honest():
     # Every move, item and ability of Reg M-C is supported, but the abilities
     # of species it bans (Cramorant, Eiscue, Minior), which are still
     # reported as unsupported.
-    regmc = "gen9championsvgc2026regmc"
+    regmc = "gen9championsvgc2026regmd"
     d = dex(regmc)
     spec = json.loads((FORMAT_DIR / f"{regmc}.json").read_text())
     unported = {"gulpmissile", "iceface", "shieldsdown"}

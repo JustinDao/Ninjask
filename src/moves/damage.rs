@@ -274,6 +274,12 @@ impl Battle {
                 let y = (100 * (100 * x) + 2047) / 4096;
                 ((y / 100) as u32).max(1)
             }
+            MoveKind::CrushGrip => {
+                let t = self.mon(tgt);
+                let x = t.hp as u64 * 4096 / t.maxhp.max(1) as u64;
+                let y = (120 * (100 * x) + 2047) / 4096;
+                ((y / 100) as u32).max(1)
+            }
             MoveKind::PowerTrip => {
                 let up: u32 = self
                     .mon(src)
@@ -433,6 +439,18 @@ impl Battle {
         let base = self.damage_base(src, tgt, mv, kind, move_type, type_changed, crit);
         let roll = self.rng.random_damage(16);
         let mods = self.damage_mods(src, tgt, mv, kind, move_type, crit, spread, roll);
+        if let Some((_, tm)) = self
+            .active_move
+            .hit_type_mod
+            .iter_mut()
+            .find(|(m, _)| *m == tgt)
+        {
+            *tm = mods.type_mod as i8;
+        } else {
+            self.active_move
+                .hit_type_mod
+                .push((tgt, mods.type_mod as i8));
+        }
         modify_damage(base, &mods)
     }
 
@@ -612,9 +630,14 @@ impl Battle {
             return 0;
         }
         self.damage_event_sort(t);
-        // Damage event, by priority: Disguise (1), Endure (-10), Sturdy (-30),
-        // then the item (Focus Sash -40).
-        if self.disguise_damage(t, from) {
+        // Damage event, by priority: Disguise / Ice Face (1), Endure (-10),
+        // Sturdy (-30), then the item (Focus Sash -40).
+        let physical_move = from.is_empty()
+            && self
+                .active_move
+                .cur_move
+                .is_some_and(|m| self.dex.mv(m).category == Category::Physical);
+        if self.disguise_damage(t, from, physical_move) {
             return 0;
         }
         // Berserk's onDamage (Champions): damage from a single-hit move (a
@@ -727,7 +750,7 @@ impl Battle {
             | AbilityKind::MagicGuard
             | AbilityKind::Berserk
             | AbilityKind::Heatproof => hs.push(ModHandler::new(0, speed, 7)),
-            AbilityKind::Disguise => hs.push(ModHandler::new(1, speed, 7)),
+            AbilityKind::Disguise | AbilityKind::IceFace => hs.push(ModHandler::new(1, speed, 7)),
             _ if self.has_ability(t, AbilityKind::PoisonHeal) => {
                 hs.push(ModHandler::new(1, speed, 7))
             }

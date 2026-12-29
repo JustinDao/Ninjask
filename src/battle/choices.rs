@@ -386,7 +386,7 @@ impl Battle {
                     "item": m.item.map(|it| self.dex.item(it).id.clone()).unwrap_or_default(),
                     "pokeball": "pokeball",
                     "ability": self.dex.ability(m.ability).id,
-                    "commanding": false,
+                    "commanding": m.vol.commanding,
                     "reviving": m.is_active && m.position < 2 && side.revival[m.position],
                 })
             })

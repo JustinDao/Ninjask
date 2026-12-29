@@ -237,6 +237,7 @@ pub struct FormatInfo {
     pub level: Option<u8>,
     pub stat_point_limit: Option<u16>,
     pub champions: bool,
+    pub champions_regmb: bool,
 }
 
 /// FxHash (as in rustc) for the dex's lookups by id, which run during
@@ -384,6 +385,7 @@ impl Dex {
             level: f["adjustLevel"].as_u64().map(|n| n as u8),
             stat_point_limit: f["evLimit"].as_u64().map(|n| n as u16),
             champions: s(f, "mod").starts_with("champions"),
+            champions_regmb: s(f, "mod") == "championsregmb",
         };
 
         // Types: every key of the type chart is a type; inner keys that are
@@ -884,8 +886,9 @@ impl Dex {
     /// Whether a defending type is immune to an effect such as "brn" or "sandstorm".
     pub fn type_immune_to_effect(&self, defend: TypeId, effect: &str) -> bool {
         defend != NO_TYPE
-            && self.type_effect_immunity[defend as usize]
-                .iter()
-                .any(|e| e == effect)
+            && ((effect == "trapped" && self.type_names[defend as usize] == "Ghost")
+                || self.type_effect_immunity[defend as usize]
+                    .iter()
+                    .any(|e| e == effect))
     }
 }

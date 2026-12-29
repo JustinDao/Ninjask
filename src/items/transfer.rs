@@ -22,7 +22,11 @@ impl Battle {
             return;
         }
         self.mon_mut(h).item = None;
+        self.mon_mut(h).mirror_herb_boosts = None;
+        self.mon_mut(h).mirror_herb_ready = false;
         self.mon_mut(r).item = Some(item);
+        self.mon_mut(r).mirror_herb_boosts = None;
+        self.mon_mut(r).mirror_herb_ready = false;
         self.item_on_start(r);
         let (hi, ri) = (self.ident(h), self.ident(r));
         let name = self.dex.item(item).name.clone();
@@ -53,7 +57,11 @@ impl Battle {
         if !self.use_item_from(t, Some(src)) {
             return;
         }
-        // runEvent('DragOut', source): the abilities (priority 1), then Ingrain.
+        // runEvent('DragOut', source): Commander volatiles (priority 2), the
+        // abilities (priority 1), then Ingrain.
+        if self.mon(src).vol.commanding || self.mon(src).vol.commanded.is_some() {
+            return;
+        }
         if matches!(
             self.ability_kind(src),
             AbilityKind::GuardDog | AbilityKind::SuctionCups

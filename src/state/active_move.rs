@@ -56,6 +56,9 @@ pub struct ActiveMove {
     /// The damage each target took in the hit being resolved, for DamagingHit
     /// handlers (Counter) and `gotAttacked`.
     pub hit_dealt: Vec<(MonRef, u32)>,
+    /// The type effectiveness modifier (`getMoveHitData(move).typeMod`) for
+    /// each target hit, read by Weakness Policy.
+    pub hit_type_mod: Vec<(MonRef, i8)>,
     /// Targets whose Protect a Piercing Drill or Unseen Fist went through
     /// (`getMoveHitData(move).bypassProtect`): the hit does a quarter.
     pub bypass: Vec<MonRef>,

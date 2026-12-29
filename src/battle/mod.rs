@@ -191,6 +191,9 @@ pub(crate) fn build_mon(dex: &Dex, set: &MonSet, position: usize) -> Mon {
         used_item_this_turn: false,
         ate_berry: false,
         syrup_triggered: false,
+        bond_triggered: false,
+        mirror_herb_boosts: None,
+        mirror_herb_ready: false,
         ability: set.ability,
         base_ability: set.ability,
         ability_state: AbilityState::default(),
@@ -198,6 +201,7 @@ pub(crate) fn build_mon(dex: &Dex, set: &MonSet, position: usize) -> Mon {
         moves,
         vol: Volatiles::default(),
         last_move: None,
+        last_move_used_type: None,
         last_move_target_loc: 0,
         move_this_turn_result: None,
         move_last_turn_result: None,
@@ -756,9 +760,28 @@ impl Battle {
                 }
                 self.mid_turn = true;
             }
-            // eachEvent('BeforeTurn'): no handler acts here, but the sort draws.
+            // eachEvent('BeforeTurn'): `commanding` cancels Tatsugiri's queued action.
             ActionKind::BeforeTurn => {
-                self.each_event_order_draws();
+                let any_commanding = self
+                    .all_active()
+                    .into_iter()
+                    .any(|r| self.mon(r).vol.commanding);
+                if any_commanding {
+                    for r in self.each_event_order() {
+                        if self.mon(r).vol.commanding {
+                            self.queue.retain(|a| match a.kind {
+                                ActionKind::Move { side, mon, .. }
+                                | ActionKind::MegaEvo { side, mon }
+                                | ActionKind::Switch { side, mon, .. } => {
+                                    !(side == r.0 && mon == r.1)
+                                }
+                                _ => true,
+                            });
+                        }
+                    }
+                } else {
+                    self.each_event_order_draws();
+                }
             }
             ActionKind::MegaEvo { side, mon } => self.run_mega_evo((side, mon)),
             ActionKind::PriorityCharge { side, mon, id } => {
@@ -936,16 +959,20 @@ impl Battle {
                     flags = [false; 2];
                 }
             } else if need {
-                // BeforeSwitchOut runs now for a Pokémon leaving on its own
-                // (U-turn, Eject Button...), and not again when it switches.
-                // No supported effect handles it.
+                // Showdown `runPursuitActivation` (`sim/battle-actions.ts`):
+                // runs BeforeSwitchOut + Gen 5+ `eachEvent('Update')` once for
+                // a Pokémon leaving on its own (U-turn, Eject Button...), and
+                // not again when it switches.
                 for slot in 0..self.sides[s].n_active {
                     if let Some(r) = self.active(s, slot) {
-                        // Not for Revival Blessing's fake switch.
                         let revival = self.sides[s].revival[slot];
-                        let m = self.mon_mut(r);
-                        if m.hp > 0 && m.switch_flag && !revival {
-                            m.skip_before_switch_out = true;
+                        let run = {
+                            let m = self.mon(r);
+                            m.hp > 0 && m.switch_flag && !revival && !m.skip_before_switch_out
+                        };
+                        if run {
+                            self.run_update();
+                            self.mon_mut(r).skip_before_switch_out = true;
                         }
                     }
                 }
@@ -986,9 +1013,13 @@ impl Battle {
         false
     }
 
-    /// Showdown `checkFainted`: fainted actives must be replaced.
+    /// Showdown `checkFainted`: fainted actives must be replaced (only when
+    /// the side can still switch, matching `sim/battle.ts` `checkFainted`).
     fn check_fainted(&mut self) {
         for s in 0..2 {
+            if !self.can_switch(s) {
+                continue;
+            }
             for slot in 0..self.sides[s].n_active {
                 if let Some(r) = self.active(s, slot) {
                     if self.mon(r).fainted {

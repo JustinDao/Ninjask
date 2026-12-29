@@ -228,6 +228,9 @@ impl Battle {
                         if let Some(x) = m.ability_state.cud_counter {
                             ability_state.insert("counter".into(), json!(x));
                         }
+                        if let Some(x) = m.ability_state.slow_start {
+                            ability_state.insert("counter".into(), json!(x));
+                        }
                         if let Some(x) = m.ability_state.fallen {
                             ability_state.insert("fallen".into(), json!(x));
                         }
@@ -272,7 +275,7 @@ impl Battle {
                             "syrupTriggered": m.syrup_triggered,
                             "ateBerry": m.ate_berry,
                             "timesAttacked": m.times_attacked,
-                            "itemState": {},
+                            "itemState": if m.mirror_herb_ready { json!({"ready": true}) } else { json!({}) },
                             "ability": self.dex.ability(m.ability).id,
                             "baseAbility": self.dex.ability(m.base_ability).id,
                             "abilityState": Value::Object(ability_state),

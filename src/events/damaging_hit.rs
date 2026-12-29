@@ -19,6 +19,7 @@ pub(crate) enum HitHandler {
     Rattled(MonRef),
     RockyHelmet(MonRef),
     AirBalloon(MonRef),
+    WeaknessPolicy(MonRef),
     PoisonTouch(MonRef),
     CursedBody(MonRef),
     ToxicDebris(MonRef),
@@ -37,6 +38,7 @@ pub(crate) enum HitHandler {
     InnardsOut(MonRef),
     EffectSpore(MonRef),
     Gooey(MonRef),
+    GulpMissile(MonRef),
 }
 
 impl Battle {
@@ -92,12 +94,18 @@ impl Battle {
                     handlers.push((u64::MAX, i, HitHandler::EffectSpore(t)))
                 }
                 AbilityKind::Gooey => handlers.push((u64::MAX, i, HitHandler::Gooey(t))),
+                AbilityKind::GulpMissile => {
+                    handlers.push((u64::MAX, i, HitHandler::GulpMissile(t)))
+                }
                 _ => {}
             }
             match self.item_kind(t) {
                 Some(ItemKind::RockyHelmet) => handlers.push((2, i, HitHandler::RockyHelmet(t))),
                 Some(ItemKind::AirBalloon) => {
                     handlers.push((u64::MAX, i, HitHandler::AirBalloon(t)))
+                }
+                Some(ItemKind::WeaknessPolicy) => {
+                    handlers.push((u64::MAX, i, HitHandler::WeaknessPolicy(t)))
                 }
                 _ => {}
             }
@@ -164,6 +172,22 @@ impl Battle {
                         log_line!(self, "|-enditem|{ti}|Air Balloon");
                         self.mon_mut(t).item = None;
                         self.run_after_use_item(t);
+                    }
+                }
+                // Weakness Policy (`data/items.ts` `weaknesspolicy.onDamagingHit`):
+                // triggers on super-effective non-fixed-damage hits.
+                HitHandler::WeaknessPolicy(t) => {
+                    if mv.fixed_damage.is_none()
+                        && self.item_kind(t) == Some(ItemKind::WeaknessPolicy)
+                        && self
+                            .active_move
+                            .hit_type_mod
+                            .iter()
+                            .rev()
+                            .find(|&&(m, _)| m == t)
+                            .is_some_and(|&(_, tm)| tm > 0)
+                    {
+                        self.use_item(t);
                     }
                 }
                 HitHandler::PoisonTouch(t) => {
@@ -260,6 +284,31 @@ impl Battle {
                         b[Boost::Spe as usize] = -1;
                         let a = self.mon(t).ability;
                         self.boost(src, &b, Some(t), EffectRef::Ability(a), true, false);
+                    }
+                }
+                // Gulp Missile (`data/abilities.ts` `gulpmissile.onDamagingHit`):
+                // spits prey at attacker for 1/4 maxhp + (-1 Def or par), reverts forme.
+                HitHandler::GulpMissile(t) => {
+                    if self.mon(src).hp > 0 && self.mon(src).is_active && !self.semi_invulnerable(t)
+                    {
+                        let sp_id = self.dex.species(self.mon(t).species).id.clone();
+                        if sp_id == "cramorantgulping" || sp_id == "cramorantgorging" {
+                            let ti = self.ident(t);
+                            let amount = (self.mon(src).maxhp as u32 / 4).max(1);
+                            self.apply_damage(
+                                src,
+                                amount,
+                                &format!("|[from] ability: Gulp Missile|[of] {ti}"),
+                            );
+                            if sp_id == "cramorantgulping" {
+                                let mut b = [0i8; 7];
+                                b[Boost::Def as usize] = -1;
+                                self.boost(src, &b, Some(t), EffectRef::Other, true, false);
+                            } else {
+                                self.try_set_status(src, Status::Par, t, EffectRef::Other, false);
+                            }
+                            self.forme_change(t, "Cramorant", false, None);
+                        }
                     }
                 }
                 // Innards Out (order 1): the fainting hit's damage, plus the damage

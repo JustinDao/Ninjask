@@ -111,23 +111,163 @@ impl Battle {
             && self.dex.species(self.mon(t).species).id == "mimikyu"
     }
 
-    /// Disguise's `onEffectiveness` and `onCriticalHit`: a hit on the
-    /// disguise (not on a substitute) is neutral and can't be critical.
-    pub(crate) fn disguise_shields(&self, src: MonRef, t: MonRef, mv: &Move) -> bool {
-        mv.category != Category::Status && self.disguised(t) && !self.hits_substitute(src, t, mv)
+    /// Ice Face's handlers act while the Pokémon is Eiscue with intact ice.
+    pub(crate) fn ice_faced(&self, t: MonRef) -> bool {
+        self.has_ability(t, AbilityKind::IceFace)
+            && self.dex.species(self.mon(t).species).id == "eiscue"
     }
 
-    /// Disguise's `onDamage` (priority 1) for damage from a move (confusion
-    /// included): the disguise takes it, and the Damage event stops there.
-    /// The damage line still shows, at full HP.
-    pub(crate) fn disguise_damage(&mut self, t: MonRef, from: &str) -> bool {
-        if !self.disguised(t) {
-            return false;
+    /// Disguise's and Ice Face's `onEffectiveness` and `onCriticalHit`: a hit
+    /// on the shield (not on a substitute) is neutral and can't be critical.
+    pub(crate) fn disguise_shields(&self, src: MonRef, t: MonRef, mv: &Move) -> bool {
+        !self.hits_substitute(src, t, mv)
+            && ((mv.category != Category::Status && self.disguised(t))
+                || (mv.category == Category::Physical && self.ice_faced(t)))
+    }
+
+    /// Disguise's and Ice Face's `onDamage` (priority 1) for damage from a
+    /// move: the shield takes it, and the Damage event stops there.
+    pub(crate) fn disguise_damage(&mut self, t: MonRef, from: &str, physical_move: bool) -> bool {
+        if self.disguised(t) {
+            let ti = self.ident(t);
+            log_line!(self, "|-activate|{ti}|ability: Disguise");
+            self.mon_mut(t).ability_state.busted = Some(true);
+            self.add_health(format_args!("|-damage|{ti}"), t, from);
+            return true;
         }
-        let ti = self.ident(t);
-        log_line!(self, "|-activate|{ti}|ability: Disguise");
-        self.mon_mut(t).ability_state.busted = Some(true);
-        self.add_health(format_args!("|-damage|{ti}"), t, from);
-        true
+        if physical_move && self.ice_faced(t) {
+            let ti = self.ident(t);
+            log_line!(self, "|-activate|{ti}|ability: Ice Face");
+            self.mon_mut(t).ability_state.busted = Some(true);
+            self.add_health(format_args!("|-damage|{ti}"), t, from);
+            return true;
+        }
+        false
+    }
+
+    /// Ice Face's `onStart` / `onWeatherChange`: restores Eiscue in Snow.
+    pub(crate) fn ice_face_weather(&mut self, r: MonRef) {
+        if !self.has_ability(r, AbilityKind::IceFace) {
+            return;
+        }
+        let m = self.mon(r);
+        if m.hp == 0 || !m.is_active {
+            return;
+        }
+        if self.effective_weather() == Some(crate::state::Weather::Snow)
+            && self.dex.species(m.species).id == "eiscuenoice"
+        {
+            let ident = self.ident(r);
+            log_line!(self, "|-activate|{ident}|ability: Ice Face");
+            self.mon_mut(r).ability_state.busted = Some(false);
+            self.forme_change(r, "Eiscue", true, Some("Ice Face"));
+        }
+    }
+
+    /// Shields Down's `onStart` and `onResidual`: Meteor above half HP, Core at or below.
+    pub(crate) fn shields_down(&mut self, r: MonRef) {
+        if !self.has_ability(r, AbilityKind::ShieldsDown) {
+            return;
+        }
+        let m = self.mon(r);
+        if m.hp == 0 || m.transformed.is_some() {
+            return;
+        }
+        let base_sp = self.dex.species(m.base_species);
+        if base_sp.base_species != "Minior" {
+            return;
+        }
+        let is_meteor = self.dex.species(m.species).id == "miniormeteor";
+        if m.hp as u32 * 2 > m.maxhp as u32 {
+            if !is_meteor {
+                self.forme_change(r, "Minior-Meteor", false, Some("Shields Down"));
+            }
+        } else if is_meteor {
+            let set_name = self.dex.species(m.set_species).name.clone();
+            self.forme_change(r, &set_name, false, Some("Shields Down"));
+        }
+    }
+
+    /// Whether Shields Down Meteor forme currently blocks status / Yawn.
+    pub(crate) fn shields_down_meteor(&self, t: MonRef) -> bool {
+        self.has_ability(t, AbilityKind::ShieldsDown)
+            && self.mon(t).transformed.is_none()
+            && self.dex.species(self.mon(t).species).id == "miniormeteor"
+    }
+
+    /// Commander's `onStart`, `onAnySwitchIn` (priority -2) and `onUpdate`
+    /// (`data/abilities.ts` `commander.onUpdate`): Tatsugiri enters ally
+    /// Dondozo's mouth and gives +2 to Atk, SpA, Spe, Def, SpD.
+    pub(crate) fn commander_update(&mut self, r: MonRef) {
+        if !self.dex.format.doubles || !self.has_ability(r, AbilityKind::Commander) {
+            return;
+        }
+        if matches!(
+            self.queue.front().map(|a| a.kind),
+            Some(crate::state::ActionKind::RunSwitch { .. })
+        ) {
+            return;
+        }
+        let ally = self.allies_of(r).into_iter().next();
+        if self.mon(r).switch_flag || ally.is_some_and(|a| self.mon(a).switch_flag) {
+            return;
+        }
+        let valid = ally.is_some_and(|a| {
+            self.dex.species(self.mon(r).base_species).base_species == "Tatsugiri"
+                && self.dex.species(self.mon(a).base_species).base_species == "Dondozo"
+        });
+        if !valid {
+            if self.mon(r).vol.commanding {
+                self.mon_mut(r).vol.commanding = false;
+            }
+            return;
+        }
+        let ally = ally.unwrap();
+        if !self.mon(r).vol.commanding {
+            if self.mon(ally).vol.commanded.is_some() {
+                return;
+            }
+            // Cancel Tatsugiri's queued action.
+            self.queue.retain(|a| match a.kind {
+                crate::state::ActionKind::Move { side, mon, .. }
+                | crate::state::ActionKind::MegaEvo { side, mon }
+                | crate::state::ActionKind::Switch { side, mon, .. } => {
+                    !(side == r.0 && mon == r.1)
+                }
+                _ => true,
+            });
+            let (ri, ai) = (self.ident(r), self.ident(ally));
+            log_line!(self, "|-activate|{ri}|ability: Commander|[of] {ai}");
+            self.mon_mut(r).vol.commanding = true;
+            self.mon_mut(ally).vol.commanded = Some(r);
+            // `commanded.onStart`: boost({ atk: 2, spa: 2, spe: 2, def: 2, spd: 2 }, pokemon)
+            let mut mb = MoveBoosts {
+                vals: [0; 7],
+                order: [
+                    Boost::Atk as u8,
+                    Boost::Spa as u8,
+                    Boost::Spe as u8,
+                    Boost::Def as u8,
+                    Boost::Spd as u8,
+                    Boost::Accuracy as u8,
+                    Boost::Evasion as u8,
+                ],
+            };
+            mb.vals[Boost::Atk as usize] = 2;
+            mb.vals[Boost::Spa as usize] = 2;
+            mb.vals[Boost::Spe as usize] = 2;
+            mb.vals[Boost::Def as usize] = 2;
+            mb.vals[Boost::Spd as usize] = 2;
+            self.boost_listed(
+                ally,
+                &mb,
+                Some(ally),
+                crate::kinds::EffectRef::Other,
+                false,
+                false,
+            );
+        } else if self.mon(ally).fainted {
+            self.mon_mut(r).vol.commanding = false;
+        }
     }
 }

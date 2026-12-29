@@ -104,6 +104,7 @@ impl Battle {
             && v.disable.is_none()
             && !v.torment
             && self.field.gravity == 0
+            && self.item_kind(r) != Some(crate::kinds::ItemKind::AssaultVest)
         {
             return self.move_disabled_by_itself(m, ms);
         }
@@ -122,6 +123,16 @@ impl Battle {
             }
         }
         let mv = self.dex.mv(ms.id);
+        // Assault Vest's `onDisableMove`: disables Status moves (except Me First).
+        // Only active, non-fainted Pokémon run item `DisableMove`.
+        if !m.fainted
+            && m.is_active
+            && self.item_kind(r) == Some(crate::kinds::ItemKind::AssaultVest)
+            && mv.category == Category::Status
+            && mv.id != "mefirst"
+        {
+            return true;
+        }
         if (m.vol.throat_chop > 0 && mv.has(MoveFlag::Sound))
             || (m.vol.taunt > 0 && mv.category == Category::Status)
         {
@@ -143,8 +154,9 @@ impl Battle {
     }
 
     /// The move's own `DisableMove` conditions: `cantusetwice` (Gigaton
-    /// Hammer, Blood Moon) right after itself, and Fake Out or First
-    /// Impression after the Pokémon's first action.
+    /// Hammer, Blood Moon) right after itself, Fake Out or First Impression
+    /// after the Pokémon's first action, and Champions Last Resort (41ba4797f)
+    /// when fewer than 2 moves or any other move has not been used yet.
     #[inline(always)]
     fn move_disabled_by_itself(&self, m: &Mon, ms: &MoveSlot) -> bool {
         (m.last_move == Some(ms.id) && self.dex.mv(ms.id).has(MoveFlag::CantUseTwice))
@@ -153,6 +165,8 @@ impl Battle {
                     self.dex.move_kind[ms.id as usize],
                     MoveKind::FakeOut | MoveKind::FirstImpression
                 ))
+            || (self.dex.move_kind[ms.id as usize] == MoveKind::LastResort
+                && (m.moves.len() < 2 || m.moves.iter().any(|x| !x.used && x.id != ms.id)))
     }
 
     /// Showdown `runMove`: before-move checks, PP, then `useMove`. `slot` is
@@ -779,6 +793,8 @@ impl Battle {
         } else {
             mv
         };
+        // Record `lastMoveUsed` type for Conversion 2 before executing the move.
+        self.mon_mut(r).last_move_used_type = Some(move_type);
         let ident = self.ident(r);
         // Showdown prints the target with a template string: none is "null".
         let target_ident = target

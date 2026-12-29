@@ -101,6 +101,26 @@ impl Battle {
                 self.boost(s, &b, Some(s), EffectRef::Ability(a), false, false);
             } else if self.has_ability(s, AbilityKind::Eelevate) {
                 self.eelevate_on_source_after_faint(s, queue.len());
+            } else if self.has_ability(s, AbilityKind::BattleBond) {
+                // Showdown `data/abilities.ts` `battlebond.onSourceAfterFaint`:
+                // Greninja-Bond boosts Atk/SpA/Spe +1 once per battle on KO.
+                let m = self.mon(s);
+                if !m.bond_triggered
+                    && self.dex.species(m.species).id == "greninjabond"
+                    && m.hp > 0
+                    && m.transformed.is_none()
+                    && self.sides[1 - s.0].pokemon_left > 0
+                {
+                    let mut b = [0i8; 7];
+                    b[Boost::Atk as usize] = 1;
+                    b[Boost::Spa as usize] = 1;
+                    b[Boost::Spe as usize] = 1;
+                    let a = m.ability;
+                    self.boost(s, &b, Some(s), EffectRef::Ability(a), false, false);
+                    let si = self.ident(s);
+                    log_line!(self, "|-activate|{si}|ability: Battle Bond");
+                    self.mon_mut(s).bond_triggered = true;
+                }
             }
         }
     }

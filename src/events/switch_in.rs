@@ -31,8 +31,13 @@ impl Battle {
             | AbilityKind::SuperSweetSyrup => Some(0),
             // Klutz's onStart (the item's End) goes before every item's.
             AbilityKind::Klutz => Some(1),
-            AbilityKind::Mimicry => Some(-1),
-            AbilityKind::SupremeOverlord => Some(0),
+            AbilityKind::Mimicry | AbilityKind::ShieldsDown => Some(-1),
+            AbilityKind::SupremeOverlord
+            | AbilityKind::SpecialOrder
+            | AbilityKind::Download
+            | AbilityKind::SlowStart
+            | AbilityKind::Commander => Some(0),
+            AbilityKind::Costar | AbilityKind::IceFace => Some(-2),
             _ => None,
         }
     }
@@ -111,6 +116,52 @@ impl Battle {
                     );
                 }
             }
+            AbilityKind::SpecialOrder => {
+                let mut b = [0i8; 7];
+                b[Boost::Spa as usize] = 1;
+                self.boost(r, &b, Some(r), EffectRef::Ability(ability), false, false);
+            }
+            AbilityKind::Download => {
+                // Showdown `data/abilities.ts` `download.onStart`:
+                // compares total foe Def vs SpD (ignoring stat stages? No, getStat(stat, false, true)
+                // includes boosts, ignores modifiers).
+                let mut total_def: u32 = 0;
+                let mut total_spd: u32 = 0;
+                for foe in self.foes_of(r) {
+                    total_def += self.get_stat(foe, Stat::Def, true, false);
+                    total_spd += self.get_stat(foe, Stat::Spd, true, false);
+                }
+                if total_def > 0 && total_def >= total_spd {
+                    let mut b = [0i8; 7];
+                    b[Boost::Spa as usize] = 1;
+                    self.boost(r, &b, Some(r), EffectRef::Ability(ability), false, false);
+                } else if total_spd > 0 {
+                    let mut b = [0i8; 7];
+                    b[Boost::Atk as usize] = 1;
+                    self.boost(r, &b, Some(r), EffectRef::Ability(ability), false, false);
+                }
+            }
+            AbilityKind::Costar => {
+                // Showdown `data/abilities.ts` `costar.onStart`:
+                // copies ally's boosts and crit volatiles.
+                if let Some(ally) = self.allies_of(r).first().copied() {
+                    let boosts = self.mon(ally).boosts;
+                    let fe = self.mon(ally).vol.focus_energy;
+                    let dc = self.mon(ally).vol.dragon_cheer;
+                    self.mon_mut(r).boosts = boosts;
+                    self.mon_mut(r).vol.focus_energy = fe;
+                    self.mon_mut(r).vol.dragon_cheer = dc;
+                    let ai = self.ident(ally);
+                    log_line!(self, "|-copyboost|{ident}|{ai}|[from] ability: Costar");
+                }
+            }
+            AbilityKind::SlowStart => {
+                log_line!(self, "|-start|{ident}|ability: Slow Start");
+                self.mon_mut(r).ability_state.slow_start = Some(5);
+            }
+            AbilityKind::IceFace => self.ice_face_weather(r),
+            AbilityKind::ShieldsDown => self.shields_down(r),
+            AbilityKind::Commander => self.commander_update(r),
             // The rest go by the effective ability (`ability_kind`: none
             // while suppressed, e.g. a breakable one under Mold Breaker).
             _ => match self.ability_kind(r) {
@@ -181,10 +232,12 @@ impl Battle {
     pub(crate) fn ability_on_end(&mut self, r: MonRef) {
         // singleEvent('End'): Mold Breaker doesn't suppress it.
         match self.raw_ability_kind(r) {
+            // Champions Reg M-D (412331b93): Flash Fire has `onEnd: undefined`
+            // (permanent boost). Reg M-B keeps Gen 9's `onEnd`.
             AbilityKind::Absorb {
                 effect: AbsorbEffect::FlashFire,
                 ..
-            } if self.mon(r).vol.flash_fire => {
+            } if self.dex.format.champions_regmb && self.mon(r).vol.flash_fire => {
                 self.mon_mut(r).vol.flash_fire = false;
                 let ident = self.ident(r);
                 log_line!(self, "|-end|{ident}|ability: Flash Fire|[silent]");
@@ -194,6 +247,14 @@ impl Battle {
             AbilityKind::SupremeOverlord => self.supreme_overlord_on_end(r),
             AbilityKind::SuppressWeather => self.air_lock_on_end(r),
             AbilityKind::Opportunist => self.mon_mut(r).ability_state.opp_boosts = None,
+            AbilityKind::SlowStart => {
+                // Showdown `slowstart.onEnd`: only logs `-end|[silent]` when
+                // not being called back; keeps `effectState.counter`.
+                if !self.turn_state.called_back && self.mon(r).ability_state.slow_start.is_some() {
+                    let ident = self.ident(r);
+                    log_line!(self, "|-end|{ident}|Slow Start|[silent]");
+                }
+            }
             // Illusion's onEnd (its ability replaced or suppressed: Simple
             // Beam, Worry Seed, Entrainment, Gastro Acid): the disguise drops,
             // unless the Pokémon is being called back.

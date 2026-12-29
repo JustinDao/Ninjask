@@ -315,6 +315,9 @@ fn import_mon(dex: &Dex, v: &Value, position: usize, stamp: &mut u32) -> Result<
         used_item_this_turn: v["usedItemThisTurn"].as_bool().unwrap_or(false),
         ate_berry: v["ateBerry"].as_bool().unwrap_or(false),
         syrup_triggered: v["syrupTriggered"].as_bool().unwrap_or(false),
+        bond_triggered: false,
+        mirror_herb_boosts: None,
+        mirror_herb_ready: v["itemState"]["ready"].as_bool().unwrap_or(false),
         ability,
         base_ability: v["baseAbility"]
             .as_str()
@@ -332,7 +335,18 @@ fn import_mon(dex: &Dex, v: &Value, position: usize, stamp: &mut u32) -> Result<
             cud_berry: v["abilityState"]["berry"]
                 .as_str()
                 .and_then(|i| dex.item_id(i)),
-            cud_counter: v["abilityState"]["counter"].as_i64().map(|c| c as i8),
+            cud_counter: v["abilityState"]["counter"]
+                .as_i64()
+                .filter(|_| {
+                    dex.ability_kind[ability as usize] == crate::kinds::AbilityKind::CudChew
+                })
+                .map(|c| c as i8),
+            slow_start: v["abilityState"]["counter"]
+                .as_u64()
+                .filter(|_| {
+                    dex.ability_kind[ability as usize] == crate::kinds::AbilityKind::SlowStart
+                })
+                .map(|c| c as u8),
             berry_weaken: v["abilityState"]["berryWeaken"].as_bool(),
             opp_boosts: v["abilityState"]["oppBoosts"].as_array().map(|pairs| {
                 let mut mb = crate::dex::types::MoveBoosts::default();
@@ -357,6 +371,7 @@ fn import_mon(dex: &Dex, v: &Value, position: usize, stamp: &mut u32) -> Result<
         moves,
         vol,
         last_move: v["lastMove"].as_str().and_then(|m| dex.move_id(m)),
+        last_move_used_type: None,
         last_move_target_loc: v["lastMoveTargetLoc"].as_i64().unwrap_or(0) as i8,
         move_this_turn_result: v["moveThisTurnResult"].as_bool(),
         move_last_turn_result: v["moveLastTurnResult"].as_bool(),

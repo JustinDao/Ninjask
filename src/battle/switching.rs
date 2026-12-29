@@ -21,6 +21,10 @@ enum SwitchInHandler {
     Hazard(crate::state::AHazard),
     /// Opportunist's `onAnySwitchIn` (priority -3).
     Opportunist,
+    /// Mirror Herb's `onAnySwitchIn` (priority -3).
+    MirrorHerb,
+    /// Commander's `onAnySwitchIn` (priority -2).
+    Commander,
 }
 
 impl Battle {
@@ -114,9 +118,17 @@ impl Battle {
                 let key = self.mon(r).speed as i64 * 4 - rank(r);
                 handlers.push((r, SwitchInHandler::WhiteHerb, -2, key, 8, 0));
             }
+            if self.item_kind(r) == Some(ItemKind::MirrorHerb) {
+                let key = self.mon(r).speed as i64 * 4 - rank(r);
+                handlers.push((r, SwitchInHandler::MirrorHerb, -3, key, 8, 0));
+            }
             if self.raw_ability_kind(r) == AbilityKind::Opportunist {
                 let key = self.mon(r).speed as i64 * 4 - rank(r);
                 handlers.push((r, SwitchInHandler::Opportunist, -3, key, 7, 0));
+            }
+            if self.raw_ability_kind(r) == AbilityKind::Commander {
+                let key = self.mon(r).speed as i64 * 4 - rank(r);
+                handlers.push((r, SwitchInHandler::Commander, -2, key, 7, 0));
             }
         }
         self.turn_state.sorting = false;
@@ -158,7 +170,9 @@ impl Battle {
                     None => self.taken_item_on_switch_in(r, item),
                 },
                 SwitchInHandler::WhiteHerb => self.white_herb_check(r),
+                SwitchInHandler::MirrorHerb => self.mirror_herb_release(r),
                 SwitchInHandler::Opportunist => self.opportunist_release(r),
+                SwitchInHandler::Commander => self.commander_update(r),
                 SwitchInHandler::ToxicSpikes => self.toxic_spikes_switch_in(r),
                 SwitchInHandler::StealthRock => self.stealth_rock_switch_in(r),
                 SwitchInHandler::HealingWish => self.healing_wish_on_switch_in(r),
@@ -280,8 +294,12 @@ impl Battle {
                 m.times_attacked = 0;
                 m.hurt_this_turn = None;
                 m.speed = m.stats[Stat::Spe as usize] as i32;
+                m.illusion = None;
+                m.mirror_herb_boosts = None;
+                m.mirror_herb_ready = false;
                 m.ability = m.base_ability;
                 m.last_move = None;
+                m.last_move_used_type = None;
                 m.move_this_turn_result = None;
                 m.move_last_turn_result = None;
                 // And the switch flags: a U-turn user Red Card dragged out
@@ -451,6 +469,13 @@ impl Battle {
             if self.raw_ability_kind(r) == AbilityKind::Opportunist {
                 self.mon_mut(r).ability_state.opp_boosts = None;
             }
+            // Slow Start's onEnd runs on faint (`!beingCalledBack && counter`).
+            if self.raw_ability_kind(r) == AbilityKind::SlowStart
+                && self.mon(r).ability_state.slow_start.is_some()
+            {
+                let ident = self.ident(r);
+                log_line!(self, "|-end|{ident}|Slow Start|[silent]");
+            }
             self.clear_transform(r);
             self.revert_forme(r);
             self.clear_volatile_links(r);
@@ -467,6 +492,8 @@ impl Battle {
             // stat, and the types the species' (after Soak).
             m.speed = m.stats[Stat::Spe as usize] as i32;
             m.vol = Volatiles::default();
+            m.mirror_herb_boosts = None;
+            m.mirror_herb_ready = false;
             m.boosts = [0; 7];
             m.ability = m.base_ability;
             m.last_move = None;

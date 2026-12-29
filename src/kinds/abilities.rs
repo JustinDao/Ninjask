@@ -329,6 +329,30 @@ pub enum AbilityKind {
     Merciless,
     /// Opportunist: copies the stat boosts of its foes.
     Opportunist,
+    /// Dragon's Maw: 1.5x Atk/SpA on Dragon moves.
+    DragonsMaw,
+    /// Transistor: 1.3x (5325/4096) Atk/SpA on Electric moves.
+    Transistor,
+    /// Toxic Boost: 2x (Champions) base power on Physical moves while poisoned.
+    ToxicBoost,
+    /// Download: +1 Atk or +1 SpA on switch-in based on foes' Def vs SpD.
+    Download,
+    /// Costar: copies ally's boosts and crit volatiles on switch-in.
+    Costar,
+    /// Color Change: changes type to hit move's type on AfterMoveSecondary.
+    ColorChange,
+    /// Slow Start: halves Atk and Spe for 5 turns.
+    SlowStart,
+    /// Special Order (Mega Tatsugiri): +1 SpA on switch-in.
+    SpecialOrder,
+    /// Ice Face (Eiscue): blocks first Physical hit, restores in Snow.
+    IceFace,
+    /// Shields Down (Minior): Meteor forme above 50% HP (status immune), Core below.
+    ShieldsDown,
+    /// Gulp Missile (Cramorant): Surf/Dive catches prey, spits on damaging hit.
+    GulpMissile,
+    /// Commander (Tatsugiri + Dondozo): enters Dondozo's mouth and boosts all stats +2.
+    Commander,
     /// Quick Feet: x1.5 Speed with a status, and paralysis doesn't halve it.
     QuickFeet,
     /// Rivalry: x1.25 power against the same gender, x0.75 against the other.
@@ -589,6 +613,18 @@ impl AbilityKind {
             "liquidooze" => LiquidOoze,
             "merciless" => Merciless,
             "opportunist" => Opportunist,
+            "dragonsmaw" => DragonsMaw,
+            "transistor" => Transistor,
+            "toxicboost" => ToxicBoost,
+            "download" => Download,
+            "costar" => Costar,
+            "colorchange" => ColorChange,
+            "slowstart" => SlowStart,
+            "specialorder" => SpecialOrder,
+            "iceface" => IceFace,
+            "shieldsdown" => ShieldsDown,
+            "gulpmissile" => GulpMissile,
+            "commander" => Commander,
             "quickfeet" => QuickFeet,
             "rivalry" => Rivalry,
             "shielddust" => ShieldDust,

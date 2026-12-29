@@ -61,6 +61,8 @@ impl Battle {
         let m = self.mon_mut(r);
         m.last_item = m.item.take();
         m.used_item_this_turn = true;
+        m.mirror_herb_boosts = None;
+        m.mirror_herb_ready = false;
         if berry {
             m.ate_berry = true;
         }
@@ -106,6 +108,27 @@ impl Battle {
                     }
                 }
                 log_line!(self, "|-clearnegativeboost|{ident}|[silent]");
+            }
+            ItemKind::WeaknessPolicy => {
+                let mut b = [0i8; 7];
+                b[Boost::Atk as usize] = 2;
+                b[Boost::Spa as usize] = 2;
+                let item = self.mon(r).item.unwrap();
+                self.boost(r, &b, Some(r), EffectRef::Item(item), false, false);
+            }
+            ItemKind::AdrenalineOrb => {
+                let mut b = [0i8; 7];
+                b[Boost::Spe as usize] = 1;
+                let item = self.mon(r).item.unwrap();
+                self.boost(r, &b, Some(r), EffectRef::Item(item), false, false);
+            }
+            ItemKind::MirrorHerb => {
+                let item = self.mon(r).item.unwrap();
+                let mb = self.mon_mut(r).mirror_herb_boosts.take();
+                self.mon_mut(r).mirror_herb_ready = false;
+                if let Some(mb) = mb {
+                    self.boost_listed(r, &mb, Some(r), EffectRef::Item(item), false, false);
+                }
             }
             _ => {}
         }
@@ -195,29 +218,50 @@ impl Battle {
         }
     }
 
-    /// `AfterMega`: White Herb's and Opportunist's `onAnyAfterMega` on every
-    /// active holder, fastest first (an ability before an item).
+    /// `AfterMega`: White Herb's, Mirror Herb's and Opportunist's
+    /// `onAnyAfterMega` on every active holder, fastest first (an ability
+    /// before an item).
     pub(crate) fn white_herbs_any(&mut self) {
         use crate::abilities::{compare_mod, ModHandler};
-        let mut hs: Small<(MonRef, bool, ModHandler)> = Small::new();
+        #[derive(Clone, Copy)]
+        enum Kind {
+            Opportunist,
+            WhiteHerb,
+            MirrorHerb,
+        }
+        let mut hs: Small<(MonRef, Kind, ModHandler)> = Small::new();
         for r in self.all_active() {
             if self.raw_ability_kind(r) == crate::kinds::AbilityKind::Opportunist {
-                hs.push((r, false, ModHandler::new(0, self.mon(r).speed, 7)));
+                hs.push((
+                    r,
+                    Kind::Opportunist,
+                    ModHandler::new(0, self.mon(r).speed, 7),
+                ));
             }
-            // An ignored White Herb still sorts (checked when run).
-            if self.held_item_kind(r) == Some(ItemKind::WhiteHerb) {
-                hs.push((r, true, ModHandler::new(0, self.mon(r).speed, 8)));
+            // An ignored White Herb / Mirror Herb still sorts (checked when run).
+            match self.held_item_kind(r) {
+                Some(ItemKind::WhiteHerb) => {
+                    hs.push((r, Kind::WhiteHerb, ModHandler::new(0, self.mon(r).speed, 8)));
+                }
+                Some(ItemKind::MirrorHerb) => {
+                    hs.push((
+                        r,
+                        Kind::MirrorHerb,
+                        ModHandler::new(0, self.mon(r).speed, 8),
+                    ));
+                }
+                _ => {}
             }
         }
         if hs.is_empty() {
             return;
         }
         self.speed_sort_by(&mut hs, |a, b| compare_mod(&a.2, &b.2));
-        for &(r, item, _) in hs.iter() {
-            if item {
-                self.white_herb_check(r);
-            } else {
-                self.opportunist_release(r);
+        for &(r, kind, _) in hs.iter() {
+            match kind {
+                Kind::WhiteHerb => self.white_herb_check(r),
+                Kind::MirrorHerb => self.mirror_herb_release(r),
+                Kind::Opportunist => self.opportunist_release(r),
             }
         }
     }
@@ -291,14 +335,16 @@ impl Battle {
         }
     }
 
-    /// `ModifyAtk` / `ModifySpA` item handlers (Light Ball).
-    pub(crate) fn item_attack_mod(&self, src: MonRef) -> Option<(u32, u32)> {
+    /// `ModifyAtk` / `ModifySpA` item handlers (Light Ball, Choice Band, Choice Specs).
+    pub(crate) fn item_attack_mod(&self, src: MonRef, physical: bool) -> Option<(u32, u32)> {
         match self.item_kind(src)? {
             ItemKind::LightBall
                 if self.dex.species(self.mon(src).base_species).base_species == "Pikachu" =>
             {
                 Some((2, 1))
             }
+            ItemKind::ChoiceBand if physical => Some((3, 2)),
+            ItemKind::ChoiceSpecs if !physical => Some((3, 2)),
             _ => None,
         }
     }

@@ -33,7 +33,7 @@ def entity(problem: str) -> str:
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--format", default="gen9championsvgc2026regmc")
+    p.add_argument("--format", default="gen9championsvgc2026regmd")
     p.add_argument("--engine-format", default="gen9championsdoublescustomgame")
     p.add_argument("--top", type=int, default=40)
     p.add_argument("--pool", type=Path, help="team pool to read (default: <data>/teams/<format>-pastes.txt)")

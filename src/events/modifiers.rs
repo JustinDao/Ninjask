@@ -282,6 +282,13 @@ impl Battle {
                 (!waiting).then_some((5325, 4096))
             }
             // Rivalry (priority 24): both genders known, x1.25 if alike, else x0.75.
+            AbilityKind::ToxicBoost
+                if matches!(self.mon(src).status, Status::Psn | Status::Tox)
+                    && mv.category == Category::Physical =>
+            {
+                // Champions (`data/mods/champions/abilities.ts`): 2x boost.
+                Some((2, 1))
+            }
             AbilityKind::Rivalry => {
                 let (a, d) = (&self.mon(src).gender, &self.mon(tgt).gender);
                 if a.is_empty() || d.is_empty() {
@@ -366,17 +373,26 @@ impl Battle {
             AbilityKind::PlusMinus if !physical && self.plus_minus_ally(src) => {
                 chain = chain.then(3, 2)
             }
+            AbilityKind::DragonsMaw if type_name == "Dragon" => chain = chain.then(3, 2),
+            AbilityKind::Transistor if type_name == "Electric" => chain = chain.then(5325, 4096),
+            AbilityKind::SlowStart if physical && m.ability_state.slow_start.is_some() => {
+                chain = chain.then(1, 2)
+            }
             _ => {}
         }
+        // Champions Reg M-D (412331b93): Flash Fire's condition boosts Fire
+        // moves even after losing Flash Fire (e.g. Mega Evolution). Reg M-B
+        // keeps Gen 9's `attacker.hasAbility('flashfire')` check.
         if m.vol.flash_fire
             && type_name == "Fire"
-            && matches!(
-                self.ability_kind(src),
-                AbilityKind::Absorb {
-                    effect: AbsorbEffect::FlashFire,
-                    ..
-                }
-            )
+            && (!self.dex.format.champions_regmb
+                || matches!(
+                    self.ability_kind(src),
+                    AbilityKind::Absorb {
+                        effect: AbsorbEffect::FlashFire,
+                        ..
+                    }
+                ))
         {
             chain = chain.then(3, 2);
         }
@@ -397,7 +413,7 @@ impl Battle {
         if self.has_ability(tgt, AbilityKind::PurifyingSalt) && type_name == "Ghost" {
             chain = chain.then(1, 2);
         }
-        if let Some((n, d)) = self.item_attack_mod(src) {
+        if let Some((n, d)) = self.item_attack_mod(src, physical) {
             chain = chain.then(n, d);
         }
         chain.apply(value)
@@ -415,6 +431,7 @@ impl Battle {
             AbilityKind::Unburden if m.vol.unburden && m.item.is_none() => (2, 1),
             AbilityKind::QuickFeet if m.status != Status::None => (3, 2),
             AbilityKind::SurgeSurfer if self.field.terrain == Some(Terrain::Electric) => (2, 1),
+            AbilityKind::SlowStart if m.ability_state.slow_start.is_some() => (1, 2),
             _ => return None,
         };
         (!self.ability_ignored(r)).then_some(modifier)
@@ -445,7 +462,14 @@ impl Battle {
             }
             _ => defense,
         };
-        // Then the chained modifiers: Fur Coat, Grass Pelt, Marvel Scale.
+        // Then the chained modifiers: Fur Coat, Grass Pelt, Marvel Scale (Def)
+        // and Assault Vest (SpD).
+        if stat == Stat::Spd {
+            if self.item_kind(tgt) == Some(ItemKind::AssaultVest) {
+                return Chain::ONE.then(3, 2).apply(defense);
+            }
+            return defense;
+        }
         if stat != Stat::Def {
             return defense;
         }

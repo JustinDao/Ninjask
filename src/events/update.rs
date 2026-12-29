@@ -135,7 +135,7 @@ impl Battle {
             return true;
         }
         let ability = match self.raw_ability_kind(r) {
-            AbilityKind::Disguise => true,
+            AbilityKind::Disguise | AbilityKind::IceFace | AbilityKind::Commander => true,
             AbilityKind::StatusImmune(_)
             | AbilityKind::ThermalExchange
             | AbilityKind::WaterBubble => m.status != Status::None,
@@ -174,6 +174,8 @@ impl Battle {
         if !matches!(
             self.raw_ability_kind(r),
             AbilityKind::Disguise
+                | AbilityKind::IceFace
+                | AbilityKind::Commander
                 | AbilityKind::StatusImmune(_)
                 | AbilityKind::ThermalExchange
                 | AbilityKind::WaterBubble
@@ -188,6 +190,12 @@ impl Battle {
             self.forme_change(r, "Mimikyu-Busted", true, Some("Disguise"));
             let amount = (self.mon(r).maxhp as u32 / 8).max(1);
             self.apply_damage(r, amount, "|[from] pokemon: Mimikyu-Busted");
+        }
+        if self.ice_faced(r) && self.mon(r).ability_state.busted == Some(true) {
+            self.forme_change(r, "Eiscue-Noice", true, Some("Ice Face"));
+        }
+        if self.raw_ability_kind(r) == AbilityKind::Commander {
+            self.commander_update(r);
         }
         let st = self.mon(r).status;
         let cures = match self.ability_kind(r) {

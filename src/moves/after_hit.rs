@@ -20,6 +20,7 @@ enum SecondaryHandler {
     Pickpocket,
     RedCard,
     Berserk,
+    ColorChange,
 }
 
 /// `comparePriority` for (holder, handler, priority, speed, subOrder).
@@ -138,6 +139,9 @@ impl Battle {
             if self.raw_ability_kind(t) == AbilityKind::Berserk {
                 handlers.push((t, SecondaryHandler::Berserk, 0, speed, 7));
             }
+            if self.raw_ability_kind(t) == AbilityKind::ColorChange {
+                handlers.push((t, SecondaryHandler::ColorChange, 0, speed, 7));
+            }
         }
         self.speed_sort_by(&mut handlers, compare_secondary_handlers);
         for &(t, h, ..) in handlers.iter() {
@@ -160,6 +164,35 @@ impl Battle {
                 }
                 SecondaryHandler::RedCard => self.red_card(src, t, mv),
                 SecondaryHandler::Berserk => self.berserk_on_after_move_secondary(src, t),
+                SecondaryHandler::ColorChange => {
+                    // Showdown `data/abilities.ts` `colorchange.onAfterMoveSecondary`:
+                    if self.mon(t).hp > 0
+                        && self.mon(t).is_active
+                        && self.has_ability(t, AbilityKind::ColorChange)
+                        && mv.category != Category::Status
+                    {
+                        let move_type = self
+                            .active_move
+                            .used_type
+                            .map(|(_, ty)| ty)
+                            .unwrap_or(mv.type_);
+                        let type_name = self.dex.type_names[move_type as usize].clone();
+                        if type_name != "???" && !self.has_type_of(t, move_type) {
+                            let base = self.dex.species(self.mon(t).species).base_species.as_str();
+                            if !matches!(base, "Arceus" | "Silvally") {
+                                self.mon_mut(t).types = [move_type, NO_TYPE];
+                                self.mon_mut(t).added_type = NO_TYPE;
+                                self.mon_mut(t).vol.type_unknown = false;
+                                self.mon_mut(t).vol.apparent_types = None;
+                                let ti = self.ident(t);
+                                log_line!(
+                                    self,
+                                    "|-start|{ti}|typechange|{type_name}|[from] ability: Color Change"
+                                );
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -487,6 +520,25 @@ impl Battle {
             b[Boost::Atk as usize] = 3;
             let id = self.dex.ids.moves.fell_stinger.unwrap_or(0);
             self.boost(r, &b, Some(r), EffectRef::Move(id), false, false);
+        } else if kind == MoveKind::OrderUp {
+            // Champions (`data/mods/champions/moves.ts` `orderup.onAfterMoveSecondarySelf`):
+            // boosts Def (Droopy), Spe (Stretchy), or Atk (Curly) if commanding
+            // Tatsugiri is still active.
+            if let Some(tatsu) = self.mon(r).vol.commanded {
+                if self.mon(tatsu).is_active && self.mon(tatsu).hp > 0 {
+                    let sp = self.dex.species(self.mon(tatsu).base_species);
+                    if sp.base_species == "Tatsugiri" {
+                        let stat = match sp.name.as_str() {
+                            "Tatsugiri-Droopy" => Boost::Def,
+                            "Tatsugiri-Stretchy" => Boost::Spe,
+                            _ => Boost::Atk,
+                        };
+                        let mut b = [0i8; 7];
+                        b[stat as usize] = 1;
+                        self.boost(r, &b, Some(r), EffectRef::Other, false, false);
+                    }
+                }
+            }
         }
     }
 
@@ -681,6 +733,7 @@ impl Battle {
             LockedMove,
             Charge,
             WhiteHerb(MonRef),
+            MirrorHerb(MonRef),
             /// Opportunist's `onAnyAfterMove` (an ability, 7).
             Opportunist(MonRef),
         }
@@ -706,10 +759,16 @@ impl Battle {
             if self.raw_ability_kind(h) == AbilityKind::Opportunist {
                 hs.push((H::Opportunist(h), ModHandler::new(0, self.mon(h).speed, 7)));
             }
-            // An ignored White Herb (Magic Room, Klutz) still sorts; it is
-            // checked when run.
-            if self.held_item_kind(h) == Some(ItemKind::WhiteHerb) {
-                hs.push((H::WhiteHerb(h), ModHandler::new(0, self.mon(h).speed, 8)));
+            // An ignored White Herb / Mirror Herb (Magic Room, Klutz) still
+            // sorts; it is checked when run.
+            match self.held_item_kind(h) {
+                Some(ItemKind::WhiteHerb) => {
+                    hs.push((H::WhiteHerb(h), ModHandler::new(0, self.mon(h).speed, 8)));
+                }
+                Some(ItemKind::MirrorHerb) => {
+                    hs.push((H::MirrorHerb(h), ModHandler::new(0, self.mon(h).speed, 8)));
+                }
+                _ => {}
             }
         }
         if hs.is_empty() {
@@ -719,6 +778,7 @@ impl Battle {
         for &(h, _) in hs.iter() {
             match h {
                 H::WhiteHerb(h) => self.white_herb_check(h),
+                H::MirrorHerb(h) => self.mirror_herb_release(h),
                 H::Opportunist(h) => self.opportunist_release(h),
                 H::LockedMove => {
                     let v = self.mon(r).vol;

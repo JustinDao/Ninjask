@@ -166,7 +166,7 @@ def generic_test_team(
     """
     d = dex(format_id)
     generic = set(d.generic_moves())
-    regmc = load("gen9championsvgc2026regmc")
+    regmc = load("gen9championsvgc2026regmd")
     known = set(d.species_ids())
     pool = species_pool or sorted(regmc.team_legal_species & known)
     natures = ["Adamant", "Modest", "Jolly", "Timid", "Bold", "Careful", "Hardy", "Brave", "Quiet"]
@@ -220,7 +220,7 @@ def supported_test_team(
     implemented = set(d.implemented_moves())
     abilities = set(d.supported_abilities()) - {"noability"}
     items = set(d.supported_items())
-    regmc = load("gen9championsvgc2026regmc")
+    regmc = load("gen9championsvgc2026regmd")
     known = set(d.species_ids())
     pool = species_pool or sorted(regmc.team_legal_species & known)
     held = sorted(i for i in items if not regmc.items.get(i, {}).get("megaStone"))

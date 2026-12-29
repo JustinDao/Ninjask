@@ -143,6 +143,8 @@ pub enum MoveKind {
     StealthRock,
     /// Power from the target's remaining HP (up to 100).
     HardPress,
+    /// Power from the target's remaining HP (up to 120).
+    CrushGrip,
     /// 20 more power per positive stat stage of the user.
     PowerTrip,
     /// Sets Stealth Rock on the foe's side after hitting.
@@ -413,6 +415,14 @@ pub enum MoveKind {
     Torment,
     /// The user takes on the target's types.
     ReflectType,
+    /// Conversion: user's type becomes its first move's type.
+    Conversion,
+    /// Conversion 2: user's type becomes a random type resisting/immune to target's last move.
+    Conversion2,
+    /// Doodle: copies target's ability onto user and ally.
+    Doodle,
+    /// Order Up (Dondozo): boosts Atk/Def/Spe +1 based on commanding Tatsugiri's forme.
+    OrderUp,
     /// Halves the user's HP, leaves a substitute for the Pokémon that comes
     /// in (`selfSwitch: 'shedtail'`).
     ShedTail,
@@ -589,6 +599,7 @@ impl MoveKind {
             "tripleaxel" => MoveKind::TripleAxel,
             "stealthrock" => MoveKind::StealthRock,
             "hardpress" => MoveKind::HardPress,
+            "crushgrip" => MoveKind::CrushGrip,
             "powertrip" => MoveKind::PowerTrip,
             "stoneaxe" => MoveKind::StoneAxe,
             "ragefist" => MoveKind::RageFist,
@@ -597,7 +608,7 @@ impl MoveKind {
             "revivalblessing" => MoveKind::RevivalBlessing,
             "transform" => MoveKind::Transform,
             "bind" | "wrap" | "firespin" | "whirlpool" | "sandtomb" | "infestation"
-            | "snaptrap" => MoveKind::PartialTrap,
+            | "snaptrap" | "magmastorm" | "thundercage" => MoveKind::PartialTrap,
             "moonlight" | "morningsun" | "synthesis" => MoveKind::WeatherHeal,
             "rest" => MoveKind::Rest,
             "wish" => MoveKind::Wish,
@@ -727,6 +738,10 @@ impl MoveKind {
             "recycle" => MoveKind::Recycle,
             "torment" => MoveKind::Torment,
             "reflecttype" => MoveKind::ReflectType,
+            "conversion" => MoveKind::Conversion,
+            "conversion2" => MoveKind::Conversion2,
+            "doodle" => MoveKind::Doodle,
+            "orderup" => MoveKind::OrderUp,
             "shedtail" => MoveKind::ShedTail,
             "spite" => MoveKind::Spite,
             "strengthsap" => MoveKind::StrengthSap,

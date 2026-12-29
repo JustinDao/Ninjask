@@ -370,6 +370,7 @@ impl Battle {
         }
         self.event_sort(Event::AfterBoost, t, source, &[]);
         self.opportunist_on_foe_after_boost(t, &b, &present, order, effect);
+        self.mirror_herb_on_foe_after_boost(t, &b, &present, order, effect);
         // AfterBoost: Rattled reacts to Intimidate.
         if self.has_ability(t, AbilityKind::Rattled)
             && self.is_intimidate(effect)
@@ -379,6 +380,15 @@ impl Battle {
             spe[Boost::Spe as usize] = 1;
             let a = self.mon(t).ability;
             self.boost(t, &spe, source, EffectRef::Ability(a), false, false);
+        }
+        // AfterBoost: Adrenaline Orb reacts to Intimidate (`data/items.ts` `adrenalineorb.onAfterBoost`).
+        if self.item_kind(t) == Some(crate::kinds::ItemKind::AdrenalineOrb)
+            && self.is_intimidate(effect)
+            && self.mon(t).boosts[Boost::Spe as usize] < 6
+            && present[Boost::Atk as usize]
+            && b[Boost::Atk as usize] != 0
+        {
+            self.use_item(t);
         }
         self.mark_stat_changes_this_turn(t, &b, &present, success);
         success
